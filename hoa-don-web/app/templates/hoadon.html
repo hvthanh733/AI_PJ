@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lấy hóa đơn GTGT</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap">
+<style>
+:root{--bg:#eef2f1;--paper:#fff;--ink:#13231f;--muted:#5b6f69;--line:#cfdad6;--accent:#0b6e4f;--err:#b3261e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Be Vietnam Pro",system-ui,sans-serif;padding:16px}
+main{max-width:620px;margin:0 auto;display:grid;gap:16px}
+section{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:22px}
+h1{font-size:20px;margin:0 0 2px}.sub{color:var(--muted);margin:0}
+.timer{text-align:center}
+.timer .lbl{color:var(--muted);font-size:14px;margin:0}
+#clock{font-size:44px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.04em;color:var(--accent)}
+#clock.late{color:var(--err)}
+.order{font-size:14px;width:100%;border-collapse:collapse;margin-top:12px}
+.order td{padding:5px 2px;border-bottom:1px dashed var(--line)}.order td:last-child{text-align:right}
+.order tr.t td{font-weight:700;border:0}
+label{display:block;font-weight:600;font-size:14px;margin:14px 0 4px}
+input{width:100%;padding:12px;font:inherit;border:1px solid var(--line);border-radius:4px}
+button{margin-top:18px;width:100%;padding:13px;border:0;border-radius:4px;background:var(--accent);color:#fff;font:inherit;font-weight:600;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:3px solid #f2b705;outline-offset:2px}
+#msg{min-height:1.4em;margin:10px 0 0;font-weight:600}
+#msg.ok{color:var(--accent)}#msg.bad{color:var(--err)}
+#result[hidden]{display:none}
+#pdf{width:100%;height:75vh;border:1px solid var(--line);border-radius:4px;background:#fff;margin-top:8px}
+#dl{color:var(--accent);font-weight:600}
+</style></head><body>
+<main>
+{% if not found %}
+<section><h1>Không tìm thấy đơn hàng</h1><p class="sub">Mã QR không hợp lệ hoặc đơn đã bị xóa.</p></section>
+{% else %}
+<section>
+  <h1>{{ shop }}</h1>
+  <p class="sub">Đơn {{ ma }} · Nhân viên {{ order.staff }} · Lên đơn lúc {{ order.created_at }}</p>
+  <table class="order">
+    {% for i in items %}<tr><td>{{ i.stt }}. {{ i.mon }} × {{ i.so_luong }}</td><td>{{ "{:,}".format(i.thanh_tien).replace(",", ".") }}đ</td></tr>{% endfor %}
+    <tr class="t"><td>Tổng tiền</td><td>{{ "{:,}".format(order.total).replace(",", ".") }}đ</td></tr>
+  </table>
+</section>
+
+<section class="timer" aria-live="polite">
+  <p class="lbl">Thời gian còn lại để lấy hóa đơn GTGT</p>
+  <div id="clock">--:--:--</div>
+</section>
+
+<section>
+  {% if done %}
+  <h1>Đơn này đã được xuất hóa đơn</h1>
+  <p class="sub">Nhập mã số thuế đã khai để xem lại hóa đơn.</p>
+  <form id="f2">
+    <label for="mst2">Mã số thuế</label>
+    <input id="mst2" inputmode="numeric" autocomplete="off" required>
+    <button type="submit">Xem hóa đơn</button>
+  </form>
+  {% else %}
+  <h1>Thông tin xuất hóa đơn</h1>
+  <form id="f">
+    <label for="ten">Tên của bạn</label>
+    <input id="ten" autocomplete="name" maxlength="100" required>
+    <label for="email">Tài khoản Gmail</label>
+    <input id="email" type="email" autocomplete="email" placeholder="ten@gmail.com" maxlength="120" required>
+    <label for="mst">Mã số thuế công ty</label>
+    <input id="mst" inputmode="numeric" autocomplete="off" placeholder="10 chữ số" maxlength="14" required>
+    <button id="send" type="submit">Gửi</button>
+  </form>
+  {% endif %}
+  <p id="msg" role="alert"></p>
+  <div id="result" hidden><a id="dl" download="hoadon-{{ ma }}.pdf">Tải file PDF</a><iframe id="pdf" title="Hóa đơn GTGT"></iframe></div>
+</section>
+<script>
+const MA={{ ma|tojson }},DONE={{ done|tojson }};
+const deadline=Date.now()+({{ deadline }}-{{ now }})*1000;
+const clock=document.getElementById('clock'),msg=document.getElementById('msg');
+const box=document.getElementById('result'),pdf=document.getElementById('pdf'),dl=document.getElementById('dl');
+let expired=false;
+function tick(){
+  const s=Math.max(0,Math.floor((deadline-Date.now())/1000));
+  clock.textContent=[s/3600|0,(s%3600)/60|0,s%60].map(n=>String(n).padStart(2,'0')).join(':');
+  if(s===0&&!expired){
+    expired=true;clock.classList.add('late');
+    if(!DONE){document.getElementById('send').disabled=true;msg.className='bad';msg.textContent='Đã hết thời gian lấy hóa đơn cho đơn này.'}
+  }
+}
+tick();setInterval(tick,1000);
+function show(blob){const u=URL.createObjectURL(blob);pdf.src=u;dl.href=u;box.hidden=false}
+const f=document.getElementById('f');
+if(f)f.onsubmit=async e=>{
+  e.preventDefault();if(expired)return;
+  msg.className='';msg.textContent='Đang gửi…';
+  const btn=document.getElementById('send');btn.disabled=true;
+  try{
+    const r=await fetch('/api/xuat-hoa-don',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ma:MA,ten:f.ten.value,email:f.email.value,mst:f.mst.value})});
+    if(!r.ok){msg.className='bad';msg.textContent=(await r.text())||'Gửi không thành công.';btn.disabled=false;return}
+    msg.className='ok';msg.textContent='Gửi thành công! Hóa đơn GTGT của bạn ở bên dưới.';
+    f.hidden=true;show(await r.blob());
+  }catch(_){msg.className='bad';msg.textContent='Lỗi mạng, hãy thử lại.';btn.disabled=false}
+};
+const f2=document.getElementById('f2');
+if(f2)f2.onsubmit=async e=>{
+  e.preventDefault();box.hidden=true;msg.textContent='';
+  try{
+    const r=await fetch('/api/hoadon',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ma:MA,mst:document.getElementById('mst2').value})});
+    if(r.status===429){msg.className='bad';msg.textContent=await r.text();return}
+    if(r.ok)show(await r.blob());
+  }catch(_){}
+};
+</script>
+{% endif %}
+</main>
+</body></html>

@@ -1,0 +1,13 @@
+{
+  "name": "Lấy Hóa Đơn GTGT",
+  "short_name": "Lấy Hóa Đơn",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f2f4f3",
+  "theme_color": "#0b6e4f",
+  "icons": [
+    {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

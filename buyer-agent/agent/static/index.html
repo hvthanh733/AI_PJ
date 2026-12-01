@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lấy Hóa Đơn</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lấy Hóa Đơn">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#0b6e4f">
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<style>
+:root{--bg:#f2f4f3;--paper:#fff;--ink:#13231f;--muted:#5b6f69;--line:#d6dfdc;--accent:#0b6e4f;--ok:#0b6e4f;--warn:#a15c00;--err:#b3261e;--okbg:#e5f3ec;--errbg:#fbeaea}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1514;--paper:#18211f;--ink:#e7efec;--muted:#93a7a0;--line:#2c3a37;--accent:#3fb68b;--ok:#3fb68b;--warn:#e0a04a;--err:#f08a84;--okbg:#16302a;--errbg:#3a1f1f}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+header{position:sticky;top:0;z-index:2;background:var(--paper);border-bottom:1px solid var(--line);padding:calc(env(safe-area-inset-top) + 10px) 16px 10px}
+header h1{margin:0;font-size:19px}
+main{padding:16px 16px calc(env(safe-area-inset-bottom) + 90px);max-width:560px;margin:0 auto}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--paper);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;background:none;padding:10px 0 8px;font:inherit;font-size:12px;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:2px}
+nav button[aria-selected=true]{color:var(--accent);font-weight:600}
+nav svg{width:24px;height:24px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.card h2{font-size:17px;margin:0 0 10px}
+.muted{color:var(--muted);font-size:14px}
+.big{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:16px;border-radius:12px;border:0;background:var(--accent);color:#fff;font:inherit;font-weight:600;font-size:17px;cursor:pointer}
+.big.alt{background:transparent;color:var(--accent);border:1.5px solid var(--accent)}
+.big:disabled{opacity:.45}
+.row{display:flex;gap:10px}.row>*{flex:1}
+#cam{position:absolute;opacity:0;width:1px;height:1px}
+#preview{width:100%;max-height:320px;object-fit:contain;border-radius:8px;background:#0001;margin:12px 0;display:none}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
+input[type=text],input[type=email]{width:100%;padding:12px;font:inherit;font-size:16px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink)}
+ol.steps{list-style:none;margin:0;padding:0}
+ol.steps li{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}
+ol.steps li:last-child{border:0}
+.dot{flex:0 0 22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;color:#fff;background:var(--muted)}
+.running .dot{background:transparent;border:2.5px solid var(--accent);border-right-color:transparent;animation:spin 1s linear infinite}
+.done .dot{background:var(--ok)}.warn .dot{background:var(--warn)}.error .dot{background:var(--err)}
+.error{color:var(--err)}
+@keyframes spin{to{transform:rotate(360deg)}}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:7px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--muted);font-weight:600}
+td.k{text-align:center;font-weight:700}
+tr.no td{background:var(--errbg)}
+#pdf{width:100%;height:60vh;border:1px solid var(--line);border-radius:8px;background:#fff;margin:10px 0}
+.banner{border-radius:12px;padding:14px 16px;font-weight:600;margin-bottom:14px}
+.banner.ok{background:var(--okbg);color:var(--ok)}.banner.bad{background:var(--errbg);color:var(--err)}
+.hist li{padding:8px 0;border-bottom:1px solid var(--line);font-size:14px;list-style:none}
+.hist{padding:0;margin:0}
+[hidden]{display:none!important}
+#toast{position:fixed;left:16px;right:16px;top:calc(env(safe-area-inset-top) + 60px);z-index:9;background:var(--ink);color:var(--bg);padding:12px 14px;border-radius:12px;font-weight:600;box-shadow:0 6px 20px #0004;transition:opacity .3s;opacity:0;pointer-events:none}
+#toast.show{opacity:1}
+</style></head><body>
+<header><h1 id="title">Chụp &amp; quét</h1></header>
+<div id="toast" role="status"></div>
+<main>
+<!-- ===================== TAB CHỤP & QUÉT ===================== -->
+<section id="tab-scan">
+  <div class="banner bad" id="needInfo" hidden>Bạn chưa điền thông tin cá nhân (tên, Gmail, MST). Hãy mở tab <b>Cá nhân</b> trước.</div>
+  <div class="card">
+    <h2>1. Chụp bill của quán</h2>
+    <p class="muted">Chụp rõ cả phiếu, đặc biệt là mã QR ở cuối phiếu.</p>
+    <label class="big" for="cam" style="margin:0">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+      <span id="camTxt">Mở camera</span></label>
+    <input id="cam" type="file" accept="image/*" capture="environment">
+    <img id="preview" alt="Ảnh bill vừa chụp">
+    <button class="big" id="go" disabled>Gửi cho tác tử AI xử lý</button>
+  </div>
+  <div class="card" id="progress" hidden>
+    <h2>2. Tác tử đang làm việc</h2>
+    <ol class="steps" id="steps"></ol>
+  </div>
+  <div class="card" id="review" hidden>
+    <h2>3. Đối chiếu bill và hóa đơn GTGT</h2>
+    <table><thead><tr><th>Mục</th><th>Trên bill / bạn khai</th><th>Trên PDF</th><th></th></tr></thead><tbody id="cmp"></tbody></table>
+    <iframe id="pdf" title="Hóa đơn GTGT"></iframe>
+    <a id="openPdf" target="_blank" style="color:var(--accent);font-weight:600">Mở PDF toàn màn hình</a>
+    <p class="muted" style="margin-top:0">Bạn xem lại hóa đơn. Nếu đúng, bấm lưu và chọn <b>Lưu vào Tệp</b> (Save to Files).</p>
+    <div class="row"><button class="big alt" id="wrong">Chưa đúng</button><button class="big" id="right">Đúng, lưu PDF</button></div>
+  </div>
+  <div class="banner ok" id="doneBox" hidden></div>
+  <div class="banner bad" id="failBox" hidden></div>
+</section>
+
+<!-- ===================== TAB CÁ NHÂN ===================== -->
+<section id="tab-me" hidden>
+  <div class="card">
+    <h2>Thông tin xuất hóa đơn</h2>
+    <p class="muted">Lưu trên điện thoại này, tác tử sẽ dùng để điền vào web của quán.</p>
+    <form id="me">
+      <label for="ten">Tên của bạn</label><input type="text" id="ten" autocomplete="name" required>
+      <label for="email">Tài khoản Gmail</label><input type="email" id="email" autocomplete="email" placeholder="ten@gmail.com" required>
+      <label for="mst">Mã số thuế công ty</label><input type="text" id="mst" inputmode="numeric" placeholder="10 chữ số" required>
+      <div id="codeWrap" hidden><label for="code">Mã truy cập app</label><input type="text" id="code" autocomplete="off"></div>
+      <button class="big" style="margin-top:16px">Lưu thông tin</button>
+    </form>
+  </div>
+  <div class="card">
+    <h2>Thông báo</h2>
+    <p class="muted" id="notiTxt"></p>
+    <button class="big alt" id="noti">Bật thông báo</button>
+  </div>
+  <div class="card">
+    <h2>Hóa đơn đã lưu</h2>
+    <ul class="hist" id="hist"></ul>
+  </div>
+</section>
+</main>
+<nav role="tablist">
+  <button role="tab" aria-selected="true" data-tab="scan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M7 12h10"/></svg>Chụp &amp; quét</button>
+  <button role="tab" aria-selected="false" data-tab="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Cá nhân</button>
+</nav>
+<script>
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(_){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}}};
+const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let photo=null,job=null,pdfFile=null,cfg={};
+
+// ---------- tab
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-selected',x===b));
+  $('tab-scan').hidden=b.dataset.tab!=='scan';$('tab-me').hidden=b.dataset.tab!=='me';
+  $('title').textContent=b.dataset.tab==='scan'?'Chụp & quét':'Cá nhân';
+});
+
+// ---------- thông báo
+const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+function notiState(){
+  if(!('Notification' in window)){
+    $('notiTxt').innerHTML=standalone?'Thiết bị này không hỗ trợ thông báo.':'Trên iPhone, hãy mở bằng Safari → nút Chia sẻ → <b>Thêm vào MH chính</b>, rồi mở app từ màn hình chính để bật thông báo.';
+    $('noti').hidden=true;return}
+  const p=Notification.permission;
+  $('notiTxt').textContent=p==='granted'?'Đã bật. App sẽ báo khi gửi thông tin thành công và khi lưu hóa đơn xong.':p==='denied'?'Bạn đã chặn thông báo. Vào Cài đặt iPhone → Thông báo → Lấy Hóa Đơn để bật lại.':'Chưa bật thông báo.';
+  $('noti').hidden=p!=='default';
+}
+$('noti').onclick=async()=>{await Notification.requestPermission();notiState()};
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),3500)}
+async function notify(title,body){
+  toast(body);
+  if(!('Notification' in window)||Notification.permission!=='granted')return;
+  try{const r=await navigator.serviceWorker.ready;await r.showNotification(title,{body,icon:'/static/icon-192.png',tag:'hd-'+Date.now()})}
+  catch(_){try{new Notification(title,{body})}catch(_){}}
+}
+
+// ---------- thông tin cá nhân
+function loadMe(){const m=store.get('me',{});['ten','email','mst','code'].forEach(k=>$(k).value=m[k]||'');checkMe()}
+function checkMe(){const m=store.get('me',{});const ok=m.ten&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m.email||'')&&/^\d{10}(-\d{3})?$/.test(m.mst||'');$('needInfo').hidden=!!ok;return ok}
+$('me').onsubmit=e=>{e.preventDefault();
+  const m={ten:$('ten').value.trim(),email:$('email').value.trim(),mst:$('mst').value.trim(),code:$('code').value.trim()};
+  if(!/^\d{10}(-\d{3})?$/.test(m.mst)){toast('MST phải gồm 10 chữ số (hoặc 10 số-3 số).');return}
+  store.set('me',m);checkMe();toast('Đã lưu thông tin.')};
+function renderHist(){const h=store.get('hist',[]);
+  $('hist').innerHTML=h.length?h.map(x=>`<li><b>Số ${esc(x.so)}</b> · đơn ${esc(x.ma)}<br><span class="muted">${esc(x.at)} · ${esc(x.file)}</span></li>`).join(''):'<li class="muted">Chưa có hóa đơn nào.</li>'}
+
+// ---------- chụp ảnh
+$('cam').onchange=()=>{const f=$('cam').files[0];if(!f)return;photo=f;
+  $('preview').src=URL.createObjectURL(f);$('preview').style.display='block';$('camTxt').textContent='Chụp lại';$('go').disabled=false;reset()};
+function reset(){['progress','review','doneBox','failBox'].forEach(id=>$(id).hidden=true);$('steps').innerHTML='';pdfFile=null;$('pdf').removeAttribute('src')}
+
+// ---------- chạy tác tử
+$('go').onclick=async()=>{
+  if(!checkMe()){toast('Hãy điền thông tin ở tab Cá nhân trước.');return}
+  reset();$('go').disabled=true;$('progress').hidden=false;
+  const m=store.get('me',{}),fd=new FormData();
+  fd.append('image',photo,'bill.jpg');fd.append('ten',m.ten);fd.append('email',m.email);fd.append('mst',m.mst);
+  try{
+    const r=await fetch('/api/scan',{method:'POST',body:fd,headers:{'X-Access-Code':m.code||''}});
+    const d=await r.json();if(!r.ok)throw new Error(d.loi||'Lỗi máy chủ');
+    job=d.job;poll(false);
+  }catch(e){fail(e.message);$('go').disabled=false}
+};
+async function poll(sentNotified){
+  let d;
+  try{const r=await fetch('/api/jobs/'+job);d=await r.json();if(!r.ok)throw new Error(d.loi)}
+  catch(e){setTimeout(()=>poll(sentNotified),2000);return}
+  $('steps').innerHTML=d.steps.map(s=>`<li class="${s.status}"><span class="dot">${s.status==='done'?'✓':s.status==='error'?'!':s.status==='warn'?'?':''}</span><span>${esc(s.text)}</span></li>`).join('');
+  if(d.sent&&!sentNotified){sentNotified=true;notify('Gửi thành công','Tác tử đã điền và gửi thông tin xuất hóa đơn cho quán.')}
+  if(d.state==='running'){setTimeout(()=>poll(sentNotified),1200);return}
+  $('go').disabled=false;
+  if(d.state==='error'){fail(d.error);return}
+  // review
+  $('cmp').innerHTML=d.compare.map(c=>`<tr class="${c.khop?'':'no'}"><td>${esc(c.muc)}</td><td>${esc(c.bill)}</td><td>${esc(c.pdf)}</td><td class="k" style="color:var(--${c.khop?'ok':'err'})">${c.khop?'✓':'✗'}</td></tr>`).join('');
+  const b=await (await fetch(`/api/jobs/${job}/pdf`)).blob();
+  pdfFile=new File([b],`hoadon-GTGT-${d.so_hd||job}.pdf`,{type:'application/pdf'});
+  pdfFile._so=d.so_hd;pdfFile._ma=(d.compare.find(c=>c.muc==='Mã đơn')||{}).pdf||'';
+  $('pdf').src=$('openPdf').href=URL.createObjectURL(b);$('review').hidden=false;
+  $('review').scrollIntoView({behavior:'smooth'});
+}
+function fail(t){$('failBox').textContent='Không hoàn thành: '+t;$('failBox').hidden=false}
+
+// ---------- người dùng xác nhận
+$('wrong').onclick=()=>{$('review').hidden=true;fail('Bạn đánh dấu hóa đơn chưa đúng. Hãy liên hệ quán để kiểm tra lại.')};
+$('right').onclick=async()=>{
+  if(!pdfFile)return;
+  let saved=false;
+  if(navigator.canShare&&navigator.canShare({files:[pdfFile]})){
+    try{await navigator.share({files:[pdfFile],title:pdfFile.name});saved=true}
+    catch(e){if(e.name==='AbortError'){toast('Bạn đã hủy, PDF chưa được lưu.');return}}
+  }
+  if(!saved){const a=document.createElement('a');a.href=URL.createObjectURL(pdfFile);a.download=pdfFile.name;document.body.appendChild(a);a.click();a.remove();saved=true}
+  const h=store.get('hist',[]);h.unshift({so:pdfFile._so,ma:pdfFile._ma,file:pdfFile.name,at:new Date().toLocaleString('vi-VN')});store.set('hist',h.slice(0,50));renderHist();
+  $('review').hidden=true;$('doneBox').innerHTML=`✓ Đã tải và check chéo thành công.<br><span style="font-weight:400">File <b>${esc(pdfFile.name)}</b> – mở app <b>Tệp</b> trên iPhone để kiểm tra.</span>`;$('doneBox').hidden=false;
+  notify('Đã tải hóa đơn','Đã tải và check chéo thành công: '+pdfFile.name);
+};
+
+fetch('/api/config').then(r=>r.json()).then(c=>{cfg=c;$('codeWrap').hidden=!c.can_ma}).catch(()=>{});
+loadMe();notiState();renderHist();
+</script>
+</body></html>

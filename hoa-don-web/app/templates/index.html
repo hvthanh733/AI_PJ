@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lập đơn hàng</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap">
+<style>
+:root{--bg:#eef2f1;--paper:#fff;--ink:#13231f;--muted:#5b6f69;--line:#cfdad6;--accent:#0b6e4f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Be Vietnam Pro",system-ui,sans-serif;padding:24px}
+main{max-width:980px;margin:0 auto;display:grid;grid-template-columns:1.4fr 1fr;gap:24px;align-items:start}
+@media(max-width:820px){main{grid-template-columns:1fr}}
+section{background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:24px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--muted);margin:0 0 20px}
+table{width:100%;border-collapse:collapse}
+th,td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:left}
+th{font-weight:600;color:var(--muted)}
+td.stt{width:48px;font-weight:600}.tt{text-align:right;white-space:nowrap}
+th:last-child{text-align:right}
+select{width:100%;padding:9px 8px;font:inherit;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--ink)}
+button{font:inherit;cursor:pointer}
+#add{margin-left:6px;width:28px;height:28px;border:1px solid var(--accent);background:#fff;color:var(--accent);border-radius:50%;font-weight:700;line-height:1}
+#add:disabled{opacity:.35;cursor:not-allowed}
+.sum{display:flex;justify-content:space-between;font-size:20px;font-weight:700;padding:16px 8px 8px}
+#gen{width:100%;margin-top:12px;padding:13px;border:0;border-radius:4px;background:var(--accent);color:#fff;font-weight:600}
+#gen:hover{filter:brightness(1.1)}
+:focus-visible{outline:3px solid #f2b705;outline-offset:2px}
+#err{color:#b3261e;min-height:1.4em;margin:8px 0 0}
+#out .hint{color:var(--muted);text-align:center;margin:24px 0}
+.bill{border:2px dashed var(--ink);border-radius:8px;padding:20px 18px;background:#fffdf7}
+.bill h2{text-align:center;font-size:20px;margin:0 0 2px;text-transform:uppercase;letter-spacing:.03em}
+.bill .ma{text-align:center;color:var(--muted);font-size:13px;margin:0 0 14px}
+.bill dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0 0 12px;font-size:14px}
+.bill dt{color:var(--muted)}.bill dd{margin:0;text-align:right;font-weight:600}
+.bill table{font-size:14px}.bill th,.bill td{padding:6px 4px;border-bottom:1px dashed var(--line)}
+.bill td:first-child,.bill th:first-child{text-align:center;width:32px}
+.bill td.n,.bill th.n{text-align:right}
+.bill .tong{display:flex;justify-content:space-between;font-weight:700;font-size:17px;padding:10px 4px;border-top:2px solid var(--ink);margin-top:6px}
+.bill .qr{text-align:center;border-top:2px dashed var(--ink);margin-top:10px;padding-top:14px}
+.bill .qr img{width:220px;max-width:100%;image-rendering:pixelated}
+.bill .qr p{margin:4px 0 0;font-size:13px;color:var(--muted)}
+#lookup{grid-column:1/-1}
+#lookup h2{font-size:20px;margin:0 0 16px}
+#f{display:flex;gap:8px}
+#f input{flex:1;padding:13px;font:inherit;border:1px solid var(--line);border-radius:4px}
+#f button{padding:0 24px;border:0;border-radius:4px;background:var(--accent);color:#fff;font-weight:600}
+#note{color:#b3261e;font-weight:600;margin:10px 0 0}#note:empty{display:none}
+#result{margin-top:16px}#result[hidden]{display:none}
+#pdf{width:100%;height:70vh;border:1px solid var(--line);border-radius:4px;background:#fff}
+#dl{display:inline-block;margin-bottom:10px;color:var(--accent);font-weight:600}
+</style></head><body>
+<main>
+<section>
+  <h1>Lập đơn hàng</h1>
+  <p class="sub">Nhân viên: {{ staff }}</p>
+  <table>
+    <thead><tr><th>STT<button id="add" type="button" title="Thêm món (tối đa 3)">+</button></th><th>Chọn món</th><th>Số lượng</th><th>Thành tiền</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="sum"><span>Tổng tiền</span><span id="total">0đ</span></div>
+  <button id="gen" type="button">Gen mã QR</button>
+  <p id="err" role="alert"></p>
+</section>
+<section id="out"><p class="hint">Phiếu đơn hàng kèm mã QR sẽ hiện ở đây sau khi bạn bấm Gen mã QR.</p></section>
+<section id="lookup"><a id="tra-cuu"></a>
+  <h2>Tra cứu hóa đơn GTGT</h2>
+  <form id="f">
+    <input id="mst" name="mst" inputmode="numeric" autocomplete="off" placeholder="Nhập mã số thuế" aria-label="Mã số thuế" required>
+    <button id="btn" type="submit">Tìm</button>
+  </form>
+  <p id="note" role="alert"></p>
+  <div id="result" hidden><a id="dl" download>Tải file PDF</a><iframe id="pdf" title="Hóa đơn GTGT"></iframe></div>
+</section>
+</main>
+<script>
+const MENU={{ menu|tojson }},MAX=3,tb=document.getElementById('rows');
+const money=n=>n.toLocaleString('vi-VN')+'đ';
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function addRow(){
+  if(tb.children.length>=MAX)return;
+  const tr=document.createElement('tr');
+  tr.innerHTML=`<td class="stt"></td><td><select class="mon"><option value="">Chọn món</option>${MENU.map(m=>`<option value="${m.id}">${m.ten} – ${money(m.gia)}</option>`).join('')}</select></td><td><select class="sl">${[1,2,3,4,5,6,7,8,9,10].map(n=>`<option>${n}</option>`).join('')}</select></td><td class="tt">0đ</td>`;
+  tr.addEventListener('change',calc);tb.appendChild(tr);calc();
+}
+function calc(){
+  let sum=0;
+  [...tb.children].forEach((tr,i)=>{
+    tr.querySelector('.stt').textContent=i+1;
+    const m=MENU.find(x=>x.id===tr.querySelector('.mon').value);
+    const t=m?m.gia*+tr.querySelector('.sl').value:0;
+    tr.querySelector('.tt').textContent=money(t);sum+=t;
+  });
+  document.getElementById('total').textContent=money(sum);
+  document.getElementById('add').disabled=tb.children.length>=MAX;
+}
+async function gen(){
+  const err=document.getElementById('err');err.textContent='';
+  const items=[...tb.children].map(tr=>({mon:tr.querySelector('.mon').value,sl:+tr.querySelector('.sl').value}));
+  if(items.some(i=>!i.mon)){err.textContent='Hãy chọn món ở mọi dòng trước khi tạo mã.';return}
+  const r=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items})});
+  if(!r.ok){err.textContent='Không tạo được mã, hãy thử lại.';return}
+  const o=await r.json();
+  document.getElementById('out').innerHTML=`<div class="bill">
+  <h2>${esc(o.quan)}</h2><p class="ma">Mã đơn: ${o.id}</p>
+  <dl><dt>Tên quán</dt><dd>${esc(o.quan)}</dd><dt>Nhân viên</dt><dd>${esc(o.nhan_vien)}</dd><dt>Lên đơn lúc</dt><dd>${o.thoi_gian}</dd></dl>
+  <table><thead><tr><th>STT</th><th>Món</th><th class="n">SL</th><th class="n">Thành tiền</th></tr></thead><tbody>
+  ${o.items.map(i=>`<tr><td>${i.stt}</td><td>${esc(i.ten)}</td><td class="n">${i.sl}</td><td class="n">${money(i.thanh_tien)}</td></tr>`).join('')}
+  </tbody></table>
+  <div class="tong"><span>Tổng tiền</span><span>${money(o.tong)}</span></div>
+  <div class="qr"><img alt="Mã QR đơn ${o.id}" src="data:image/png;base64,${o.qr}">
+  <p>Quét mã để lấy hóa đơn GTGT<br>(trong vòng ${o.han_gio} giờ kể từ lúc lên đơn)</p></div></div>`;
+}
+document.getElementById('add').onclick=addRow;
+document.getElementById('gen').onclick=gen;
+addRow();
+const note=document.getElementById('note'),box=document.getElementById('result'),pdf=document.getElementById('pdf'),dl=document.getElementById('dl');
+document.getElementById('f').onsubmit=async e=>{
+  e.preventDefault();box.hidden=true;pdf.removeAttribute('src');note.textContent='';
+  try{
+    const r=await fetch('/api/hoadon',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mst:document.getElementById('mst').value})});
+    if(r.status===429){note.textContent=await r.text();return}
+    if(!r.ok)return;
+    const url=URL.createObjectURL(await r.blob());
+    pdf.src=url;dl.href=url;dl.download='hoadon-gtgt.pdf';box.hidden=false;
+  }catch(_){}
+};
+</script></body></html>
