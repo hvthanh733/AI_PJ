@@ -44,35 +44,81 @@ MST_RE = re.compile(r"^\d{10}(-\d{3})?$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
+# ---------------------------------------------------------------- database
+# Có DATABASE_URL (Postgres, vd Neon trên Vercel) thì dùng Postgres, không thì dùng file SQLite như cũ.
+DATABASE_URL = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or ""
+PG = DATABASE_URL.startswith(("postgres://", "postgresql://"))
+if not PG and os.getenv("VERCEL") and "DB_PATH" not in os.environ:
+    DB_PATH = "/tmp/app.db"  # Vercel chỉ cho ghi vào /tmp; dữ liệu sẽ mất, chỉ để web không bị sập
+_ready = False
+
+
+class DB:
+    """Bọc kết nối để code dùng chung cú pháp '?' cho cả SQLite và Postgres."""
+
+    def __init__(self):
+        if PG:
+            import psycopg
+            from psycopg.rows import dict_row
+            self.con = psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=10)
+        else:
+            Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+            self.con = sqlite3.connect(DB_PATH)
+            self.con.row_factory = sqlite3.Row
+
+    def execute(self, sql, params=()):
+        return self.con.execute(sql.replace("?", "%s") if PG else sql, params)
+
+    def executemany(self, sql, rows):
+        self.con.cursor().executemany(sql.replace("?", "%s") if PG else sql, rows)
+
+    def commit(self):
+        self.con.commit()
+
+    def rollback(self):
+        self.con.rollback()
+
+    def close(self):
+        self.con.close()
+
+
 def db():
-    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(DB_PATH)
-    con.row_factory = sqlite3.Row
+    global _ready
+    con = DB()
+    if not _ready:
+        init(con)
+        _ready = True
     return con
 
 
-def init():
-    con = db()
-    con.executescript("""
-    CREATE TABLE IF NOT EXISTS customers(mst TEXT PRIMARY KEY, ten TEXT, email TEXT);
-    CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, created_at TEXT, staff TEXT, total INTEGER);
-    CREATE TABLE IF NOT EXISTS order_items(order_id TEXT, stt INTEGER, mon TEXT, don_gia INTEGER,
-        so_luong INTEGER, thanh_tien INTEGER);
-    CREATE TABLE IF NOT EXISTS invoices(so INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT UNIQUE,
-        ten TEXT, email TEXT, mst TEXT, created_at TEXT, ma_nhan TEXT);""")
-    cols = [r["name"] for r in con.execute("PRAGMA table_info(orders)")]
-    if "created_ts" not in cols:
-        con.execute("ALTER TABLE orders ADD COLUMN created_ts INTEGER")
-    raw = os.getenv("MST_LIST", "0123456789|Công ty TNHH Demo|demo@example.com")
-    for part in raw.split(","):
-        f = [x.strip() for x in part.split("|")]
-        if f[0]:
-            con.execute("INSERT OR REPLACE INTO customers VALUES(?,?,?)",
-                        (f[0], f[1] if len(f) > 1 else "", f[2] if len(f) > 2 else ""))
-    con.commit(); con.close()
-
-
-init()
+def init(con):
+    auto = "SERIAL PRIMARY KEY" if PG else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    try:
+        for sql in (
+            "CREATE TABLE IF NOT EXISTS customers(mst TEXT PRIMARY KEY, ten TEXT, email TEXT)",
+            "CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, created_at TEXT, staff TEXT, total INTEGER,"
+            " created_ts BIGINT)",
+            "CREATE TABLE IF NOT EXISTS order_items(order_id TEXT, stt INTEGER, mon TEXT, don_gia INTEGER,"
+            " so_luong INTEGER, thanh_tien INTEGER)",
+            f"CREATE TABLE IF NOT EXISTS invoices(so {auto}, order_id TEXT UNIQUE,"
+            " ten TEXT, email TEXT, mst TEXT, created_at TEXT, ma_nhan TEXT)",
+        ):
+            con.execute(sql)
+        if not PG:  # file SQLite cũ chưa có cột created_ts
+            cols = [r["name"] for r in con.execute("PRAGMA table_info(orders)")]
+            if "created_ts" not in cols:
+                con.execute("ALTER TABLE orders ADD COLUMN created_ts INTEGER")
+        raw = os.getenv("MST_LIST", "0123456789|Công ty TNHH Demo|demo@example.com")
+        for part in raw.split(","):
+            f = [x.strip() for x in part.split("|")]
+            if f[0]:
+                con.execute("INSERT INTO customers VALUES(?,?,?) ON CONFLICT(mst) DO UPDATE"
+                            " SET ten=excluded.ten, email=excluded.email",
+                            (f[0], f[1] if len(f) > 1 else "", f[2] if len(f) > 2 else ""))
+        con.commit()
+    except Exception:
+        # hai máy chủ Vercel khởi động cùng lúc có thể cùng tạo bảng; bảng đã có thì bỏ qua
+        con.rollback()
 
 
 def vnd(n):
@@ -398,10 +444,14 @@ def xuat_hoa_don(body: SubmitIn, request: Request):
             return Response("Đơn này đã được xuất hóa đơn.", status_code=409)
         if time.time() > order_ts(o) + HAN_GIO * 3600:
             return Response(f"Đã quá {HAN_GIO} giờ kể từ lúc lên đơn, không thể xuất hóa đơn.", status_code=410)
-        con.execute("INSERT INTO invoices(order_id, ten, email, mst, created_at, ma_nhan) VALUES(?,?,?,?,?,?)",
-                    (body.ma, ten, email, mst, datetime.now(VN).strftime("%d/%m/%Y %H:%M:%S"),
-                     secrets.token_hex(5).upper()))
-        con.commit()
+        try:
+            con.execute("INSERT INTO invoices(order_id, ten, email, mst, created_at, ma_nhan) VALUES(?,?,?,?,?,?)",
+                        (body.ma, ten, email, mst, datetime.now(VN).strftime("%d/%m/%Y %H:%M:%S"),
+                         secrets.token_hex(5).upper()))
+            con.commit()
+        except Exception:  # hai người bấm Gửi cùng lúc cho một đơn
+            con.rollback()
+            return Response("Đơn này đã được xuất hóa đơn.", status_code=409)
         return render_invoice(con, body.ma, request)
     finally:
         con.close()
