@@ -26,7 +26,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 #msg.ok{color:var(--accent)}#msg.bad{color:var(--err)}
 #result[hidden]{display:none}
 #pdf{width:100%;height:75vh;border:1px solid var(--line);border-radius:4px;background:#fff;margin-top:8px}
-#dl{color:var(--accent);font-weight:600}
+#dl{display:block;text-align:center;margin-top:12px;padding:13px;border-radius:4px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none}
 </style></head><body>
 <main>
 {% if not found %}
@@ -85,7 +85,18 @@ function tick(){
   }
 }
 tick();setInterval(tick,1000);
-function show(blob){const u=URL.createObjectURL(blob);pdf.src=u;dl.href=u;box.hidden=false}
+function show(blob){const u=URL.createObjectURL(blob);pdf.src=u;dl.href=u;dl._blob=blob;box.hidden=false}
+// Trên điện thoại, Safari không tải file theo kiểu thường mà chỉ mở PDF ra xem.
+// Vì vậy mở bảng chia sẻ của máy để người dùng chọn "Lưu vào Tệp".
+const MOBILE=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+if(MOBILE)dl.textContent='Tải về / Lưu vào Tệp';
+dl.addEventListener('click',async e=>{
+  if(!MOBILE||!dl._blob||!navigator.canShare)return;
+  const f=new File([dl._blob],dl.download,{type:'application/pdf'});
+  if(!navigator.canShare({files:[f]}))return;
+  e.preventDefault();
+  try{await navigator.share({files:[f]})}catch(_){}
+});
 const f=document.getElementById('f');
 if(f)f.onsubmit=async e=>{
   e.preventDefault();if(expired)return;

@@ -47,7 +47,7 @@ button{font:inherit;cursor:pointer}
 #note{color:#b3261e;font-weight:600;margin:10px 0 0}#note:empty{display:none}
 #result{margin-top:16px}#result[hidden]{display:none}
 #pdf{width:100%;height:70vh;border:1px solid var(--line);border-radius:4px;background:#fff}
-#dl{display:inline-block;margin-bottom:10px;color:var(--accent);font-weight:600}
+#dl{display:inline-block;margin-bottom:10px;padding:10px 18px;border-radius:4px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none}
 </style></head><body>
 <main>
 <section>
@@ -120,8 +120,20 @@ document.getElementById('f').onsubmit=async e=>{
     const r=await fetch('/api/hoadon',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mst:document.getElementById('mst').value})});
     if(r.status===429){note.textContent=await r.text();return}
     if(!r.ok)return;
-    const url=URL.createObjectURL(await r.blob());
-    pdf.src=url;dl.href=url;dl.download='hoadon-gtgt.pdf';box.hidden=false;
+    const b=await r.blob(),url=URL.createObjectURL(b);
+    const m=/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition')||'');
+    pdf.src=url;dl.href=url;dl.download=m?m[1]:'hoadon-gtgt.pdf';dl._blob=b;box.hidden=false;
   }catch(_){}
 };
+// Trên điện thoại, Safari không tải file theo kiểu thường mà chỉ mở PDF ra xem.
+// Vì vậy mở bảng chia sẻ của máy để người dùng chọn "Lưu vào Tệp".
+const MOBILE=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+if(MOBILE)dl.textContent='Tải về / Lưu vào Tệp';
+dl.addEventListener('click',async e=>{
+  if(!MOBILE||!dl._blob||!navigator.canShare)return;
+  const f=new File([dl._blob],dl.download,{type:'application/pdf'});
+  if(!navigator.canShare({files:[f]}))return;
+  e.preventDefault();
+  try{await navigator.share({files:[f]})}catch(_){}
+});
 </script></body></html>
