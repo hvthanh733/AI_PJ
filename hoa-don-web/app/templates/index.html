@@ -39,6 +39,8 @@ button{font:inherit;cursor:pointer}
 .bill .qr{text-align:center;border-top:2px dashed var(--ink);margin-top:10px;padding-top:14px}
 .bill .qr img{width:220px;max-width:100%;image-rendering:pixelated}
 .bill .qr p{margin:4px 0 0;font-size:13px;color:var(--muted)}
+.warn{grid-column:1/-1;margin:0;padding:12px 16px;border-radius:6px;background:#fbeaea;color:#b3261e;font-weight:600}
+button:disabled{opacity:.6;cursor:wait}
 #lookup{grid-column:1/-1}
 #lookup h2{font-size:20px;margin:0 0 16px}
 #f{display:flex;gap:8px}
@@ -50,6 +52,7 @@ button{font:inherit;cursor:pointer}
 #dl{display:inline-block;margin-bottom:10px;padding:10px 18px;border-radius:4px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none}
 </style></head><body>
 <main>
+{% if db_warn %}<p class="warn" role="alert">{{ db_warn }}</p>{% endif %}
 <section>
   <h1>Lập đơn hàng</h1>
   <p class="sub">Nhân viên: {{ staff }}</p>
@@ -75,6 +78,14 @@ button{font:inherit;cursor:pointer}
 <script>
 const MENU={{ menu|tojson }},MAX=3,tb=document.getElementById('rows');
 const money=n=>n.toLocaleString('vi-VN')+'đ';
+// Gọi API có giới hạn thời gian, để không bị treo mãi khi máy chủ chậm
+async function post(url,body,ms=25000){
+  const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms);
+  try{return await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:ac.signal})}
+  finally{clearTimeout(t)}
+}
+function busy(btn,text){const old=btn.textContent;btn.disabled=true;btn.textContent=text;return()=>{btn.disabled=false;btn.textContent=old}}
+const SLOW='Máy chủ phản hồi quá lâu hoặc mất kết nối, hãy thử lại.';
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function addRow(){
   if(tb.children.length>=MAX)return;
@@ -97,9 +108,13 @@ async function gen(){
   const err=document.getElementById('err');err.textContent='';
   const items=[...tb.children].map(tr=>({mon:tr.querySelector('.mon').value,sl:+tr.querySelector('.sl').value}));
   if(items.some(i=>!i.mon)){err.textContent='Hãy chọn món ở mọi dòng trước khi tạo mã.';return}
-  const r=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items})});
-  if(!r.ok){err.textContent='Không tạo được mã, hãy thử lại.';return}
-  const o=await r.json();
+  const done=busy(document.getElementById('gen'),'Đang tạo mã…');let o;
+  try{
+    const r=await post('/api/orders',{items});
+    if(!r.ok){err.textContent='Không tạo được mã, hãy thử lại.';return}
+    o=await r.json();
+  }catch(_){err.textContent=SLOW;return}
+  finally{done()}
   document.getElementById('out').innerHTML=`<div class="bill">
   <h2>${esc(o.quan)}</h2><p class="ma">Mã đơn: ${o.id}</p>
   <dl><dt>Tên quán</dt><dd>${esc(o.quan)}</dd><dt>Nhân viên</dt><dd>${esc(o.nhan_vien)}</dd><dt>Lên đơn lúc</dt><dd>${o.thoi_gian}</dd></dl>
@@ -116,14 +131,17 @@ addRow();
 const note=document.getElementById('note'),box=document.getElementById('result'),pdf=document.getElementById('pdf'),dl=document.getElementById('dl');
 document.getElementById('f').onsubmit=async e=>{
   e.preventDefault();box.hidden=true;pdf.removeAttribute('src');note.textContent='';
+  const done=busy(document.getElementById('btn'),'Đang tìm…');
   try{
-    const r=await fetch('/api/hoadon',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mst:document.getElementById('mst').value})});
+    const r=await post('/api/hoadon',{mst:document.getElementById('mst').value});
     if(r.status===429){note.textContent=await r.text();return}
+    if(r.status>=500){note.textContent='Máy chủ đang lỗi, hãy thử lại sau ít phút.';return}
     if(!r.ok)return;
     const b=await r.blob(),url=URL.createObjectURL(b);
     const m=/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition')||'');
     pdf.src=url;dl.href=url;dl.download=m?m[1]:'hoadon-gtgt.pdf';dl._blob=b;box.hidden=false;
-  }catch(_){}
+  }catch(_){note.textContent=SLOW}
+  finally{done()}
 };
 // Trên điện thoại, Safari không tải file theo kiểu thường mà chỉ mở PDF ra xem.
 // Vì vậy mở bảng chia sẻ của máy để người dùng chọn "Lưu vào Tệp".

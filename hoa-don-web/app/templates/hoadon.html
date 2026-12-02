@@ -85,6 +85,13 @@ function tick(){
   }
 }
 tick();setInterval(tick,1000);
+// Gọi API có giới hạn thời gian, để không bị treo mãi khi máy chủ chậm
+async function post(url,body,ms=30000){
+  const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms);
+  try{return await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:ac.signal})}
+  finally{clearTimeout(t)}
+}
+const SLOW='Máy chủ phản hồi quá lâu hoặc mất kết nối. Hãy tải lại trang rồi thử lại.';
 function show(blob){const u=URL.createObjectURL(blob);pdf.src=u;dl.href=u;dl._blob=blob;box.hidden=false}
 // Trên điện thoại, Safari không tải file theo kiểu thường mà chỉ mở PDF ra xem.
 // Vì vậy mở bảng chia sẻ của máy để người dùng chọn "Lưu vào Tệp".
@@ -103,22 +110,25 @@ if(f)f.onsubmit=async e=>{
   msg.className='';msg.textContent='Đang gửi…';
   const btn=document.getElementById('send');btn.disabled=true;
   try{
-    const r=await fetch('/api/xuat-hoa-don',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({ma:MA,ten:f.ten.value,email:f.email.value,mst:f.mst.value})});
-    if(!r.ok){msg.className='bad';msg.textContent=(await r.text())||'Gửi không thành công.';btn.disabled=false;return}
+    const r=await post('/api/xuat-hoa-don',{ma:MA,ten:f.ten.value,email:f.email.value,mst:f.mst.value});
+    if(r.status===409){location.reload();return}  // đã xuất rồi: tải lại để hiện ô xem lại bằng MST
+    if(!r.ok){msg.className='bad';msg.textContent=r.status>=500?'Máy chủ đang lỗi, hãy thử lại sau ít phút.':((await r.text())||'Gửi không thành công.');btn.disabled=false;return}
     msg.className='ok';msg.textContent='Gửi thành công! Hóa đơn GTGT của bạn ở bên dưới.';
     f.hidden=true;show(await r.blob());
-  }catch(_){msg.className='bad';msg.textContent='Lỗi mạng, hãy thử lại.';btn.disabled=false}
+  }catch(_){msg.className='bad';msg.textContent=SLOW;btn.disabled=false}
 };
 const f2=document.getElementById('f2');
 if(f2)f2.onsubmit=async e=>{
-  e.preventDefault();box.hidden=true;msg.textContent='';
+  e.preventDefault();box.hidden=true;msg.className='';msg.textContent='Đang tìm…';
+  const b2=f2.querySelector('button');b2.disabled=true;
   try{
-    const r=await fetch('/api/hoadon',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({ma:MA,mst:document.getElementById('mst2').value})});
+    const r=await post('/api/hoadon',{ma:MA,mst:document.getElementById('mst2').value});
+    msg.textContent='';
     if(r.status===429){msg.className='bad';msg.textContent=await r.text();return}
+    if(r.status>=500){msg.className='bad';msg.textContent='Máy chủ đang lỗi, hãy thử lại sau ít phút.';return}
     if(r.ok)show(await r.blob());
-  }catch(_){}
+  }catch(_){msg.className='bad';msg.textContent=SLOW}
+  finally{b2.disabled=false}
 };
 </script>
 {% endif %}

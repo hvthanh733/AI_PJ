@@ -46,9 +46,21 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 # ---------------------------------------------------------------- database
 # Có DATABASE_URL (Postgres, vd Neon trên Vercel) thì dùng Postgres, không thì dùng file SQLite như cũ.
-DATABASE_URL = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or ""
-PG = DATABASE_URL.startswith(("postgres://", "postgresql://"))
-if not PG and os.getenv("VERCEL") and "DB_PATH" not in os.environ:
+def _find_pg_url():
+    # Vercel đặt tên biến theo tiền tố bạn chọn khi kết nối Neon (DATABASE_URL, POSTGRES_URL, STORAGE_URL...),
+    # nên ưu tiên các tên quen thuộc rồi dò mọi biến *_URL có giá trị postgres://
+    names = ["DATABASE_URL", "POSTGRES_URL"] + sorted(k for k in os.environ if k.endswith("_URL"))
+    for k in names:
+        v = os.getenv(k, "")
+        if v.startswith(("postgres://", "postgresql://")) and "UNPOOLED" not in k and "NON_POOLING" not in k:
+            return v
+    return ""
+
+
+DATABASE_URL = _find_pg_url()
+PG = bool(DATABASE_URL)
+ON_VERCEL = bool(os.getenv("VERCEL"))
+if not PG and ON_VERCEL and "DB_PATH" not in os.environ:
     DB_PATH = "/tmp/app.db"  # Vercel chỉ cho ghi vào /tmp; dữ liệu sẽ mất, chỉ để web không bị sập
 _ready = False
 
@@ -380,7 +392,28 @@ def render_invoice(con, order_id, request):
 # ---------------------------------------------------------------- routes
 @app.get("/")
 def page_ban(request: Request):
-    return templates.TemplateResponse(request, "index.html", {"menu": MENU, "staff": STAFF, "shop": SHOP})
+    warn = ("Chưa kết nối database Postgres: đơn và hóa đơn đang lưu tạm, sẽ mất và tra cứu có thể không thấy. "
+            "Vào Vercel → Storage → kết nối Neon cho project này rồi Redeploy.") if ON_VERCEL and not PG else ""
+    return templates.TemplateResponse(request, "index.html",
+                                      {"menu": MENU, "staff": STAFF, "shop": SHOP, "db_warn": warn})
+
+
+@app.get("/api/health")
+def health():
+    """Kiểm tra nhanh web đang dùng database nào và database phản hồi nhanh hay chậm."""
+    info = {"database": "postgres" if PG else ("sqlite (/tmp, dữ liệu sẽ mất)" if ON_VERCEL else "sqlite"),
+            "vercel_region": os.getenv("VERCEL_REGION", "")}
+    t = time.time()
+    try:
+        con = db()
+        info["so_don"] = con.execute("SELECT COUNT(*) AS n FROM orders").fetchone()["n"]
+        info["so_hoa_don"] = con.execute("SELECT COUNT(*) AS n FROM invoices").fetchone()["n"]
+        con.close()
+        info["ok"] = True
+    except Exception as e:
+        info.update(ok=False, loi=type(e).__name__)
+    info["db_ms"] = round((time.time() - t) * 1000)
+    return info
 
 
 @app.get("/hoadon")
