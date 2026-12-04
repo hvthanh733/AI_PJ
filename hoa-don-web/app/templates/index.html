@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- Trang chủ: chọn món, tạo đơn, in bill có QR, tra cứu hóa đơn -->
 <html lang="vi"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lập đơn hàng</title>
@@ -78,7 +79,6 @@ button:disabled{opacity:.6;cursor:wait}
 <script>
 const MENU={{ menu|tojson }},MAX=3,tb=document.getElementById('rows');
 const money=n=>n.toLocaleString('vi-VN')+'đ';
-// Gọi API có giới hạn thời gian, để không bị treo mãi khi máy chủ chậm
 async function post(url,body,ms=25000){
   const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms);
   try{return await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:ac.signal})}
@@ -143,8 +143,6 @@ document.getElementById('f').onsubmit=async e=>{
   }catch(_){note.textContent=SLOW}
   finally{done()}
 };
-// Trên điện thoại, Safari không tải file theo kiểu thường mà chỉ mở PDF ra xem.
-// Vì vậy mở bảng chia sẻ của máy để người dùng chọn "Lưu vào Tệp".
 const MOBILE=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 if(MOBILE)dl.textContent='Tải về / Lưu vào Tệp';
 dl.addEventListener('click',async e=>{

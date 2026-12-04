@@ -1,3 +1,4 @@
+# Web bán hàng của quán ăn (FastAPI): tạo đơn, in bill có mã QR, xuất hóa đơn GTGT ra file PDF.
 import base64, io, os, re, secrets, sqlite3, time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -18,15 +19,14 @@ BASE = Path(__file__).parent
 DB_PATH = os.getenv("DB_PATH", str(BASE.parent / "data" / "app.db"))
 STAFF = "Nguyễn Văn A"
 SHOP = os.getenv("SHOP_NAME", "Quán Ăn Nhậu Demo")
-# Thông tin bên bán in trên hóa đơn (dữ liệu giả lập cho bản demo)
 SELLER = {
     "ten": os.getenv("SELLER_NAME", "CÔNG TY TNHH QUÁN ĂN NHẬU DEMO"),
     "dia_chi": os.getenv("SELLER_ADDRESS", "Số 1 Đại Cồ Việt, Phường Bách Khoa, Thành phố Hà Nội, Việt Nam"),
     "mst": os.getenv("SELLER_MST", "0100000000"),
 }
 SERIAL = "1C26DEMO"
-VAT_RATE = 8  # giá menu đã gồm 8% VAT
-HAN_GIO = 3   # thời hạn lấy hóa đơn sau khi lên đơn
+VAT_RATE = 8
+HAN_GIO = 3
 MENU = [
     {"id": "pho_bo", "ten": "Phở bò", "gia": 70000},
     {"id": "com_rang", "ten": "Cơm rang", "gia": 80000},
@@ -44,11 +44,7 @@ MST_RE = re.compile(r"^\d{10}(-\d{3})?$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-# ---------------------------------------------------------------- database
-# Có DATABASE_URL (Postgres, vd Neon trên Vercel) thì dùng Postgres, không thì dùng file SQLite như cũ.
 def _find_pg_url():
-    # Vercel đặt tên biến theo tiền tố bạn chọn khi kết nối Neon (DATABASE_URL, POSTGRES_URL, STORAGE_URL...),
-    # nên ưu tiên các tên quen thuộc rồi dò mọi biến *_URL có giá trị postgres://
     names = ["DATABASE_URL", "POSTGRES_URL"] + sorted(k for k in os.environ if k.endswith("_URL"))
     for k in names:
         v = os.getenv(k, "")
@@ -61,12 +57,11 @@ DATABASE_URL = _find_pg_url()
 PG = bool(DATABASE_URL)
 ON_VERCEL = bool(os.getenv("VERCEL"))
 if not PG and ON_VERCEL and "DB_PATH" not in os.environ:
-    DB_PATH = "/tmp/app.db"  # Vercel chỉ cho ghi vào /tmp; dữ liệu sẽ mất, chỉ để web không bị sập
+    DB_PATH = "/tmp/app.db"
 _ready = False
 
 
 class DB:
-    """Bọc kết nối để code dùng chung cú pháp '?' cho cả SQLite và Postgres."""
 
     def __init__(self):
         if PG:
@@ -116,7 +111,7 @@ def init(con):
             " ten TEXT, email TEXT, mst TEXT, created_at TEXT, ma_nhan TEXT)",
         ):
             con.execute(sql)
-        if not PG:  # file SQLite cũ chưa có cột created_ts
+        if not PG:
             cols = [r["name"] for r in con.execute("PRAGMA table_info(orders)")]
             if "created_ts" not in cols:
                 con.execute("ALTER TABLE orders ADD COLUMN created_ts INTEGER")
@@ -129,7 +124,6 @@ def init(con):
                             (f[0], f[1] if len(f) > 1 else "", f[2] if len(f) > 2 else ""))
         con.commit()
     except Exception:
-        # hai máy chủ Vercel khởi động cùng lúc có thể cùng tạo bảng; bảng đã có thì bỏ qua
         con.rollback()
 
 
@@ -138,7 +132,6 @@ def vnd(n):
 
 
 def so(n, dec=0):
-    """Định dạng số kiểu Việt Nam: 103.703,70"""
     s = f"{n:,.{dec}f}"
     return s.replace(",", "_").replace(".", ",").replace("_", ".")
 
@@ -209,7 +202,6 @@ class LookupIn(BaseModel):
 
 
 def limited(request, kind, max_per_min):
-    """Chống dò MST: mỗi IP chỉ được gọi max_per_min lần/phút cho từng loại thao tác."""
     key = (request.client.host if request.client else "?", kind)
     now = time.time()
     HITS[key] = [t for t in HITS[key] if now - t < 60] + [now]
@@ -226,7 +218,6 @@ def base_url(request):
     return (os.getenv("BASE_URL") or str(request.base_url)).rstrip("/")
 
 
-# ---------------------------------------------------------------- PDF GTGT
 def make_pdf(o, items, inv, company, base):
     buf = io.BytesIO()
     p = canvas.Canvas(buf, pagesize=A4)
@@ -242,20 +233,17 @@ def make_pdf(o, items, inv, company, base):
         x += pdfmetrics.stringWidth(f"({en}):", "F", size - 1.5) + 4
         p.setFillColor(black); p.setFont("FB" if bold else "F", size); p.drawString(x, y, val)
 
-    # chữ DEMO chìm
     p.saveState(); p.setFillColor(HexColor("#eef3ef")); p.setFont("FB", 110)
     p.translate(w / 2, h / 2 - 60); p.rotate(30); p.drawCentredString(0, 0, "DEMO"); p.restoreState()
 
     p.setLineWidth(1); p.rect(28, 40, w - 56, h - 68)
 
-    # bên bán
     y = h - 60
     p.setFont("FB", 11); p.drawString(L + 10, y, SELLER["ten"])
     lab(L + 10, y - 15, "Địa chỉ", "Address", SELLER["dia_chi"])
     lab(L + 10, y - 30, "Mã số thuế", "Tax code", " ".join(SELLER["mst"]), bold=True)
     p.line(L, y - 42, R, y - 42)
 
-    # tiêu đề
     y = h - 135
     p.setFont("FB", 17); p.drawCentredString(w / 2 - 40, y, "HÓA ĐƠN GIÁ TRỊ GIA TĂNG")
     p.setFont("FB", 11); p.drawCentredString(w / 2 - 40, y - 16, "(VAT INVOICE)")
@@ -272,13 +260,11 @@ def make_pdf(o, items, inv, company, base):
     p.setFillColor(red); p.setFont("FB", 16); p.drawString(R - 88, y - 33, f"{inv['so']:07d}")
     p.setFillColor(black)
 
-    # cửa hàng
     y = h - 215
     lab(L + 10, y, "Tên cửa hàng", "Store name", SHOP)
     lab(L + 10, y - 15, "Nhân viên", "Cashier", o["staff"])
     lab(w / 2 + 20, y - 15, "Số đơn hàng", "Order no.", o["id"])
 
-    # người mua
     top = y - 27
     p.roundRect(L, top - 84, R - L, 84, 8)
     yy = top - 15
@@ -288,7 +274,6 @@ def make_pdf(o, items, inv, company, base):
     lab(L + 10, yy - 45, "Email", "Email", inv["email"])
     lab(L + 10, yy - 60, "Hình thức thanh toán", "Payment method", "TM/CK")
 
-    # bảng hàng hóa
     cols = [L, L + 32, L + 250, L + 310, L + 360, L + 440, R]
     heads = [("STT", "No."), ("Tên hàng hóa, dịch vụ", "Description"), ("Đơn vị tính", "Unit"),
              ("Số lượng", "Quantity"), ("Đơn giá", "Unit price"), ("Thành tiền", "Amount")]
@@ -327,7 +312,6 @@ def make_pdf(o, items, inv, company, base):
         p.line(x, top - 96, x, body_bottom)
     p.rect(L, body_bottom, R - L, top - 96 - body_bottom)
 
-    # tổng
     total = o["total"]
     sub = round(total / (1 + VAT_RATE / 100))
     vat = total - sub
@@ -348,7 +332,6 @@ def make_pdf(o, items, inv, company, base):
     lab(L + 6, y - 16, "Số tiền viết bằng chữ", "Amount in words", doc_so(total), bold=True)
     y -= 26
 
-    # chữ ký
     y -= 30
     for cx, vi, en, s1, s2 in (
         (L + 110, "Người mua hàng", "Buyer", "(Chữ ký số (nếu có))", "(Digital signature (if any))"),
@@ -365,7 +348,6 @@ def make_pdf(o, items, inv, company, base):
     p.drawCentredString(bx + bw / 2, by + bh - 39, f"Ngày ký: {d:%d/%m/%Y}")
     p.setFillColor(black)
 
-    # chân trang
     p.setFont("F", 8.5)
     p.drawCentredString(w / 2, 62, f"Mã nhận hóa đơn (Code for checking): {inv['ma_nhan']}   "
                                    f"tra cứu tại (Tracking): {base}/#tra-cuu")
@@ -389,7 +371,6 @@ def render_invoice(con, order_id, request):
                     headers={"Content-Disposition": f'inline; filename="hoadon-{order_id}.pdf"'})
 
 
-# ---------------------------------------------------------------- routes
 @app.get("/")
 def page_ban(request: Request):
     warn = ("Chưa kết nối database Postgres: đơn và hóa đơn đang lưu tạm, sẽ mất và tra cứu có thể không thấy. "
@@ -400,7 +381,6 @@ def page_ban(request: Request):
 
 @app.get("/api/health")
 def health():
-    """Kiểm tra nhanh web đang dùng database nào và database phản hồi nhanh hay chậm."""
     info = {"database": "postgres" if PG else ("sqlite (/tmp, dữ liệu sẽ mất)" if ON_VERCEL else "sqlite"),
             "vercel_region": os.getenv("VERCEL_REGION", "")}
     t = time.time()
@@ -482,7 +462,7 @@ def xuat_hoa_don(body: SubmitIn, request: Request):
                         (body.ma, ten, email, mst, datetime.now(VN).strftime("%d/%m/%Y %H:%M:%S"),
                          secrets.token_hex(5).upper()))
             con.commit()
-        except Exception:  # hai người bấm Gửi cùng lúc cho một đơn
+        except Exception:
             con.rollback()
             return Response("Đơn này đã được xuất hóa đơn.", status_code=409)
         return render_invoice(con, body.ma, request)
